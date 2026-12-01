@@ -1,0 +1,234 @@
+@startuml class-diagram
+title Identity Service - Diagrama de clases (dominio e infraestructura)
+
+skinparam classAttributeIconSize 0
+
+package "domain.model.value_objects" {
+    class EmailAddress <<value object>> {
+        + value: str
+    }
+
+    class PersonName <<value object>> {
+        + value: str
+    }
+
+    class Location <<value object>> {
+        + city: str
+        + country: str
+    }
+
+    enum UserSegment {
+        INTERN
+        WORKER
+        + from_value(value: str): UserSegment
+    }
+}
+
+package "domain.model.aggregates" {
+    class User <<aggregate root>> {
+        - _id: int
+        - _name: PersonName
+        - _email: EmailAddress
+        - _password_hash: str
+        - _segment: UserSegment
+        - _location: Location
+        - _target_position: str
+        - _expected_city: str
+        - _expected_country: str
+        - _work_modality: str
+        - _hard_skills: list[dict]
+        - _soft_skills: list[dict]
+        - _education: list[dict]
+        - _experience: list[dict]
+        - _languages: list[dict]
+        - _professional_summary: str
+        - _created_at: datetime
+        + change_name(name: PersonName)
+        + change_email(email: EmailAddress)
+        + change_segment(segment: UserSegment)
+        + change_location(location: Location)
+        + change_password(password_hash: str)
+        + update_job_profile(**fields)
+        + skills(skill_type: str): list[dict]
+        + add_skill(skill_type: str, skill: dict)
+        + update_skill(skill_type: str, name: str, skill: dict)
+        + remove_skill(skill_type: str, name: str)
+        + add_experience(experience: dict)
+        + add_education(education: dict)
+        + update_education(education_id: str, education: dict)
+        + remove_education(education_id: str)
+    }
+}
+
+package "domain.model.commands" {
+    class RegisterUserCommand
+    class AuthenticateUserCommand
+    class ChangePasswordCommand
+    class UpdateProfileCommand
+    class AddEducationCommand
+    class UpdateEducationCommand
+    class RemoveEducationCommand
+    class AddExperienceCommand
+}
+
+package "domain.model.queries" {
+    class GetUserByIdQuery
+    class GetUserByEmailQuery
+    class GetCurrentProfileQuery
+}
+
+package "domain.repositories" {
+    interface UserRepository {
+        + save(user: User): User
+        + find_by_id(user_id: int): User
+        + find_by_email(email: str): User
+    }
+}
+
+package "domain.services" <<interfaces>> {
+    interface AuthCommandService {
+        + handle_register(command: RegisterUserCommand)
+        + handle_authenticate(command: AuthenticateUserCommand)
+    }
+
+    interface ProfileCommandService {
+        + handle_update_profile(command: UpdateProfileCommand)
+        + handle_change_password(command: ChangePasswordCommand)
+        + handle_add_skill(user_id, skill_type, skill: dict)
+        + handle_update_skill(user_id, skill_type, name, skill: dict)
+        + handle_remove_skill(user_id, skill_type, name)
+        + handle_add_experience(command: AddExperienceCommand)
+        + handle_add_education(command: AddEducationCommand)
+        + handle_update_education(command: UpdateEducationCommand)
+        + handle_remove_education(command: RemoveEducationCommand)
+        + handle_ensure_verified_hard_skill(user_id, name)
+    }
+
+    interface ProfileQueryService {
+        + handle_get_current_profile(query: GetCurrentProfileQuery)
+        + handle_get_by_id(query: GetUserByIdQuery)
+    }
+}
+
+package "application.ports" <<interfaces>> {
+    interface PasswordHasher {
+        + hash(password: str): str
+        + verify(password: str, password_hash: str): bool
+    }
+
+    interface TokenService {
+        + generate(user: User): str
+        + decode(token: str): dict
+    }
+
+    interface ReniecIdentityVerifier {
+        + verify(dni: str, first_name: str, first_last_name: str, second_last_name: str)
+    }
+
+    class ReniecIdentityNotFound <<exception>>
+    class ReniecIdentityUnavailable <<exception>>
+}
+
+package "application.internal.command_services" {
+    class DefaultAuthCommandService {
+        + handle_register(command: RegisterUserCommand): (User, str)
+        + handle_authenticate(command: AuthenticateUserCommand): (User, str)
+    }
+
+    class DefaultProfileCommandService {
+        + handle_update_profile(command): User
+        + handle_change_password(command): User
+        + handle_add_skill(user_id, skill_type, skill): User
+        + handle_update_skill(user_id, skill_type, name, skill): User
+        + handle_remove_skill(user_id, skill_type, name): User
+        + handle_add_experience(command): User
+        + handle_add_education(command): User
+        + handle_update_education(command): User
+        + handle_remove_education(command): User
+        + handle_ensure_verified_hard_skill(user_id, name)
+    }
+
+    class PasswordRecoveryService {
+        + request_recovery(email: str): str
+        + reset_password(token: str, new_password: str)
+    }
+}
+
+package "application.internal.query_service" {
+    class DefaultProfileQueryService {
+        + handle_get_current_profile(query): User
+        + handle_get_by_id(query): User
+    }
+}
+
+package "infrastructure.security" {
+    class BcryptPasswordHasher
+    class JwtTokenService
+}
+
+package "infrastructure" {
+    class DecolectaReniecIdentityVerifier
+}
+
+package "infrastructure.persistence.sqlalchemy.models" {
+    class UserModel {
+        + id: int
+        + name: str
+        + email: str
+        + password_hash: str
+        + segment: str
+        + city: str
+        + country: str
+        + target_position: str
+        + expected_city: str
+        + expected_country: str
+        + work_modality: str
+        + hard_skills: JSON
+        + soft_skills: JSON
+        + education: JSON
+        + experience: JSON
+        + languages: JSON
+        + professional_summary: str
+        + created_at: datetime
+    }
+
+    class PasswordResetTokenModel {
+        + id: int
+        + user_id: int
+        + token: str
+        + expires_at: datetime
+        + used: bool
+    }
+}
+
+package "infrastructure.persistence.sqlalchemy.repositories" {
+    class SqlAlchemyUserRepository
+}
+
+User "1" *-- "1" PersonName
+User "1" *-- "1" EmailAddress
+User "1" *-- "0..1" Location
+User "1" *-- "1" UserSegment
+
+AuthCommandService <|.. DefaultAuthCommandService
+ProfileCommandService <|.. DefaultProfileCommandService
+ProfileQueryService <|.. DefaultProfileQueryService
+
+UserRepository <|.. SqlAlchemyUserRepository
+PasswordHasher <|.. BcryptPasswordHasher
+TokenService <|.. JwtTokenService
+ReniecIdentityVerifier <|.. DecolectaReniecIdentityVerifier
+
+DefaultAuthCommandService --> UserRepository
+DefaultAuthCommandService --> PasswordHasher
+DefaultAuthCommandService --> TokenService
+DefaultAuthCommandService --> ReniecIdentityVerifier
+DefaultProfileCommandService --> UserRepository
+DefaultProfileCommandService --> PasswordHasher
+DefaultProfileQueryService --> UserRepository
+PasswordRecoveryService --> UserRepository
+
+SqlAlchemyUserRepository --> UserModel
+SqlAlchemyUserRepository ..> User : reconstruye / persiste
+
+@enduml
